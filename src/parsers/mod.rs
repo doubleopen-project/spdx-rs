@@ -171,6 +171,25 @@ fn spdx_from_atoms(atoms: &[Atom]) -> Result<SPDX, SpdxError> {
     })
 }
 
+fn parse_date_time(value: &str) -> chrono::ParseResult<DateTime<Utc>> {
+    // Trailing Z output by recent versions of reuse break chrono.
+    let trimmed = if value.ends_with("+00:00Z") {
+        value
+            .strip_suffix('Z')
+            .expect("always works, we checked first")
+    } else {
+        value
+    };
+    let parsed = if let Some(trimmed) = trimmed.strip_suffix('Z') {
+        // we got Z instead of offset
+        let revised = format!("{trimmed}+00:00");
+        DateTime::parse_from_rfc3339(&revised)?
+    } else {
+        DateTime::parse_from_rfc3339(trimmed)?
+    };
+    Ok(parsed.with_timezone(&Utc))
+}
+
 fn process_atom_for_document_creation_information(
     atom: &Atom,
     mut document_creation_information_in_progress: &mut Option<DocumentCreationInformation>,
@@ -245,8 +264,7 @@ fn process_atom_for_document_creation_information(
             if let Some(document_creation_information) =
                 &mut document_creation_information_in_progress
             {
-                document_creation_information.creation_info.created =
-                    DateTime::parse_from_rfc3339(value)?.with_timezone(&Utc);
+                document_creation_information.creation_info.created = parse_date_time(value)?;
             }
         }
         Atom::CreatorComment(value) => {
@@ -596,11 +614,11 @@ fn process_atom_for_relationships(
 
 #[derive(Debug, Default)]
 struct AnnotationInProgress {
-    annotator_in_progress: Option<String>,
-    date_in_progress: Option<DateTime<Utc>>,
-    comment_in_progress: Option<String>,
-    type_in_progress: Option<AnnotationType>,
-    spdxref_in_progress: Option<String>,
+    annotator: Option<String>,
+    date: Option<DateTime<Utc>>,
+    comment: Option<String>,
+    annotation_type: Option<AnnotationType>,
+    spdxref: Option<String>,
 }
 
 fn process_annotation(
@@ -609,11 +627,11 @@ fn process_annotation(
     annotations: &mut Vec<Annotation>,
 ) {
     if let AnnotationInProgress {
-        annotator_in_progress: Some(annotator),
-        date_in_progress: Some(date),
-        comment_in_progress: Some(comment),
-        type_in_progress: Some(annotation_type),
-        spdxref_in_progress: Some(spdxref),
+        annotator: Some(annotator),
+        date: Some(date),
+        comment: Some(comment),
+        annotation_type: Some(annotation_type),
+        spdxref: Some(spdxref),
     } = &mut annotation_in_progress
     {
         let annotation = Annotation::new(
@@ -624,11 +642,11 @@ fn process_annotation(
             comment.clone(),
         );
         *annotation_in_progress = AnnotationInProgress {
-            annotator_in_progress: None,
-            comment_in_progress: None,
-            date_in_progress: None,
-            spdxref_in_progress: None,
-            type_in_progress: None,
+            annotator: None,
+            comment: None,
+            date: None,
+            spdxref: None,
+            annotation_type: None,
         };
         annotations.push(annotation);
     }
@@ -643,20 +661,19 @@ fn process_atom_for_annotations(
 
     match atom {
         Atom::Annotator(value) => {
-            annotation_in_progress.annotator_in_progress = Some(value.clone());
+            annotation_in_progress.annotator = Some(value.clone());
         }
         Atom::AnnotationDate(value) => {
-            annotation_in_progress.date_in_progress =
-                Some(DateTime::parse_from_rfc3339(value)?.with_timezone(&Utc));
+            annotation_in_progress.date = Some(parse_date_time(value)?);
         }
         Atom::AnnotationComment(value) => {
-            annotation_in_progress.comment_in_progress = Some(value.clone());
+            annotation_in_progress.comment = Some(value.clone());
         }
         Atom::AnnotationType(value) => {
-            annotation_in_progress.type_in_progress = Some(*value);
+            annotation_in_progress.annotation_type = Some(*value);
         }
         Atom::SPDXREF(value) => {
-            annotation_in_progress.spdxref_in_progress = Some(value.clone());
+            annotation_in_progress.spdxref = Some(value.clone());
         }
         _ => {}
     }
@@ -719,6 +736,17 @@ mod test_super {
     };
 
     use super::*;
+
+    #[test]
+    fn datetime_variants_ok() {
+        let with_z = "2024-05-20T14:46:54+00:00Z";
+        let without_z = "2024-05-20T14:46:54+00:00";
+        assert_eq!(parse_date_time(with_z), parse_date_time(without_z));
+        assert!(parse_date_time(with_z).is_ok());
+
+        let only_z = "2024-05-20T14:46:54Z";
+        assert_eq!(parse_date_time(only_z), parse_date_time(without_z));
+    }
 
     #[test]
     fn whole_spdx_is_parsed() {
