@@ -119,7 +119,7 @@ fn spdx_from_atoms(atoms: &[Atom]) -> Result<SPDX, SpdxError> {
             atom,
             &mut file_in_progress,
             &mut file_information,
-            &package_in_progress,
+            package_in_progress.as_ref(),
             &mut relationships,
         );
         process_atom_for_snippets(atom, &mut snippet_information, &mut snippet_in_progress);
@@ -411,7 +411,7 @@ fn process_atom_for_files(
     atom: &Atom,
     mut file_in_progress: &mut Option<FileInformation>,
     files: &mut Vec<FileInformation>,
-    package_in_progress: &Option<PackageInformation>,
+    package_in_progress: Option<&PackageInformation>,
     relationships: &mut HashSet<Relationship>,
 ) {
     match atom {
@@ -595,6 +595,7 @@ fn process_atom_for_relationships(
 }
 
 #[derive(Debug, Default)]
+#[allow(clippy::struct_field_names)]
 struct AnnotationInProgress {
     annotator_in_progress: Option<String>,
     date_in_progress: Option<DateTime<Utc>>,
